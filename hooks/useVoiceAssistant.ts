@@ -1,4 +1,5 @@
 
+
 import { useState, useRef, useCallback, useEffect } from 'react';
 // FIX: Removed non-exported 'LiveSession' type from import.
 import { GoogleGenAI, Modality, LiveServerMessage } from '@google/genai';
@@ -44,6 +45,35 @@ export const useVoiceAssistant = () => {
     return aiRef.current;
   }, []);
 
+  const playAudioBuffer = useCallback((audioBuffer: AudioBuffer) => {
+    const outputContext = outputAudioContextRef.current;
+    if (!outputContext) return;
+
+    if (appStateRef.current !== 'speaking') {
+      setAppState('speaking');
+    }
+
+    const source = outputContext.createBufferSource();
+    source.buffer = audioBuffer;
+    source.connect(outputContext.destination);
+    activeSourcesRef.current.add(source);
+
+    source.onended = () => {
+      activeSourcesRef.current.delete(source);
+      if (activeSourcesRef.current.size === 0) {
+        setAppState('listening');
+      }
+    };
+
+    const currentTime = outputContext.currentTime;
+    nextStartTimeRef.current = Math.max(
+      currentTime,
+      nextStartTimeRef.current
+    );
+    source.start(nextStartTimeRef.current);
+    nextStartTimeRef.current += audioBuffer.duration;
+  }, []);
+
   const handleMessage = useCallback(async (message: LiveServerMessage) => {
     if (message.serverContent?.inputTranscription) {
       currentInputTranscriptionRef.current +=
@@ -59,9 +89,6 @@ export const useVoiceAssistant = () => {
     const base64Audio =
       message.serverContent?.modelTurn?.parts[0]?.inlineData?.data;
     if (base64Audio && outputAudioContextRef.current) {
-      if (appStateRef.current !== 'speaking') {
-        setAppState('speaking');
-      }
       const audioBytes = decode(base64Audio);
       const audioBuffer = await decodeAudioData(
         audioBytes,
@@ -69,26 +96,7 @@ export const useVoiceAssistant = () => {
         24000,
         1
       );
-
-      const source = outputAudioContextRef.current.createBufferSource();
-      source.buffer = audioBuffer;
-      source.connect(outputAudioContextRef.current.destination);
-      activeSourcesRef.current.add(source);
-
-      source.onended = () => {
-        activeSourcesRef.current.delete(source);
-        if (activeSourcesRef.current.size === 0) {
-          setAppState('listening');
-        }
-      };
-
-      const currentTime = outputAudioContextRef.current.currentTime;
-      nextStartTimeRef.current = Math.max(
-        currentTime,
-        nextStartTimeRef.current
-      );
-      source.start(nextStartTimeRef.current);
-      nextStartTimeRef.current += audioBuffer.duration;
+      playAudioBuffer(audioBuffer);
     }
 
     if (message.serverContent?.turnComplete) {
@@ -126,22 +134,28 @@ export const useVoiceAssistant = () => {
       activeSourcesRef.current.clear();
       nextStartTimeRef.current = 0;
     }
-  }, []);
+  }, [playAudioBuffer]);
 
   const startSession = useCallback(async () => {
+    if (typeof window === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      console.error('Audio recording is not supported in this environment.');
+      setAppState('error');
+      return;
+    }
+
     setAppState('initializing');
     setConversation([]);
     setInterimTranscript('');
     const ai = initializeApi();
     if (!ai) return;
 
-    try {
-      inputAudioContextRef.current = new (window.AudioContext ||
-        (window as any).webkitAudioContext)({ sampleRate: 16000 });
-      outputAudioContextRef.current = new (window.AudioContext ||
-        (window as any).webkitAudioContext)({ sampleRate: 24000 });
-      nextStartTimeRef.current = 0;
+    inputAudioContextRef.current = new (window.AudioContext ||
+      (window as any).webkitAudioContext)({ sampleRate: 16000 });
+    outputAudioContextRef.current = new (window.AudioContext ||
+      (window as any).webkitAudioContext)({ sampleRate: 24000 });
+    nextStartTimeRef.current = 0;
 
+    try {
       micStreamRef.current = await navigator.mediaDevices.getUserMedia({
         audio: true,
       });
@@ -150,7 +164,6 @@ export const useVoiceAssistant = () => {
         model: 'gemini-2.5-flash-native-audio-preview-09-2025',
         callbacks: {
           onopen: () => {
-            setAppState('listening');
             const source = inputAudioContextRef.current!.createMediaStreamSource(
               micStreamRef.current!
             );
@@ -172,6 +185,8 @@ export const useVoiceAssistant = () => {
             scriptProcessorRef.current.connect(
               inputAudioContextRef.current!.destination
             );
+            
+            setAppState('listening');
           },
           onmessage: handleMessage,
           onerror: (e: ErrorEvent) => {

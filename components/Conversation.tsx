@@ -45,11 +45,6 @@ export const Conversation: React.FC<ConversationProps> = ({ conversation, interi
 
   return (
     <div ref={scrollRef} className="flex-1 overflow-y-auto pr-2">
-      <div className="flex justify-start mb-4">
-        <div className="max-w-xs md:max-w-md lg:max-w-lg px-4 py-3 rounded-2xl shadow bg-white text-amber-900 rounded-bl-none">
-          <p className="text-base">Namaste! How can I help you choose some delicious sweets today?</p>
-        </div>
-      </div>
       {conversation.map((msg) => (
         <ChatBubble key={msg.id} message={msg} />
       ))}

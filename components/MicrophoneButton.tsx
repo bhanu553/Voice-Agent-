@@ -36,7 +36,7 @@ export const MicrophoneButton: React.FC<MicrophoneButtonProps> = ({ state, onCli
   let icon = <MicIcon className="w-16 h-16" />;
   if (isInitializing) icon = <LoadingDots />;
   if (isActive && !isInitializing) {
-    icon = <div className="w-10 h-10 bg-white/90 rounded-lg shadow-md" />;
+    icon = <div className="w-10 h-10 bg-white/90 rounded-full shadow-md" />;
   }
 
   return (

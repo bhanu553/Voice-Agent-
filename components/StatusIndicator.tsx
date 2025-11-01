@@ -8,7 +8,7 @@ interface StatusIndicatorProps {
 
 export const StatusIndicator: React.FC<StatusIndicatorProps> = ({ state }) => {
   const statusMap: Record<AppState, string> = {
-    idle: 'Tap the button to start',
+    idle: '',
     initializing: 'Connecting...',
     listening: 'Listening...',
     speaking: 'Anand is replying...',
