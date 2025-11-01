@@ -1,3 +1,4 @@
+
 import { useState, useRef, useCallback, useEffect } from 'react';
 // FIX: Removed non-exported 'LiveSession' type from import.
 import { GoogleGenAI, Modality, LiveServerMessage } from '@google/genai';
@@ -45,13 +46,13 @@ export const useVoiceAssistant = () => {
 
   const handleMessage = useCallback(async (message: LiveServerMessage) => {
     if (message.serverContent?.inputTranscription) {
-      const newText = message.serverContent.inputTranscription.text;
-      currentInputTranscriptionRef.current = newText;
-      setInterimTranscript(newText);
+      currentInputTranscriptionRef.current +=
+        message.serverContent.inputTranscription.text;
+      setInterimTranscript(currentInputTranscriptionRef.current);
     }
 
     if (message.serverContent?.outputTranscription) {
-      currentOutputTranscriptionRef.current =
+      currentOutputTranscriptionRef.current +=
         message.serverContent.outputTranscription.text;
     }
 
