@@ -1,0 +1,7 @@
+{
+  "name": "Anand Mithaiwala AI Assistant",
+  "description": "A friendly AI voice assistant for an Indian sweet shop. Talk to Anand Mithaiwala to get recommendations, prices, and information about delicious Indian sweets, all through a natural voice conversation.",
+  "requestFramePermissions": [
+    "microphone"
+  ]
+}
