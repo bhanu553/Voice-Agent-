@@ -3,11 +3,13 @@ import { useState, useRef, useCallback, useEffect } from 'react';
 import { GoogleGenAI, Modality, LiveServerMessage } from '@google/genai';
 import { createPcmBlob, decode, decodeAudioData } from '../services/audioUtils';
 import { SYSTEM_INSTRUCTION } from '../constants';
-import { AppState } from '../types';
+import { AppState, ChatMessage } from '../types';
 
 export const useVoiceAssistant = () => {
   const [appState, setAppState] = useState<AppState>('idle');
-  
+  const [conversation, setConversation] = useState<ChatMessage[]>([]);
+  const [interimTranscript, setInterimTranscript] = useState('');
+
   const aiRef = useRef<GoogleGenAI | null>(null);
   // FIX: Changed 'LiveSession' to 'any' as it is not an exported type.
   const sessionPromiseRef = useRef<Promise<any> | null>(null);
@@ -18,14 +20,12 @@ export const useVoiceAssistant = () => {
   const micStreamRef = useRef<MediaStream | null>(null);
   const scriptProcessorRef = useRef<ScriptProcessorNode | null>(null);
 
-  // REFACTOR: Removed queue and isPlaying refs for a more robust playback implementation.
   const nextStartTimeRef = useRef(0);
   const activeSourcesRef = useRef(new Set<AudioBufferSourceNode>());
-  
+
   const currentInputTranscriptionRef = useRef('');
   const currentOutputTranscriptionRef = useRef('');
 
-  // Use a ref to get the latest state inside the onmessage callback to avoid stale closures.
   const appStateRef = useRef(appState);
   useEffect(() => {
     appStateRef.current = appState;
@@ -34,7 +34,7 @@ export const useVoiceAssistant = () => {
   const initializeApi = useCallback(() => {
     if (!aiRef.current) {
       if (!process.env.API_KEY) {
-        console.error("API_KEY environment variable not set.");
+        console.error('API_KEY environment variable not set.');
         setAppState('error');
         return null;
       }
@@ -42,26 +42,33 @@ export const useVoiceAssistant = () => {
     }
     return aiRef.current;
   }, []);
-  
-  // REFACTOR: Replaced queued playback with seamless scheduling for gapless audio.
+
   const handleMessage = useCallback(async (message: LiveServerMessage) => {
     if (message.serverContent?.inputTranscription) {
-      // FIX: Append transcription text instead of overwriting.
-      currentInputTranscriptionRef.current += message.serverContent.inputTranscription.text;
-    }
-    
-    if (message.serverContent?.outputTranscription) {
-        currentOutputTranscriptionRef.current += message.serverContent.outputTranscription.text;
+      const newText = message.serverContent.inputTranscription.text;
+      currentInputTranscriptionRef.current = newText;
+      setInterimTranscript(newText);
     }
 
-    const base64Audio = message.serverContent?.modelTurn?.parts[0]?.inlineData?.data;
+    if (message.serverContent?.outputTranscription) {
+      currentOutputTranscriptionRef.current =
+        message.serverContent.outputTranscription.text;
+    }
+
+    const base64Audio =
+      message.serverContent?.modelTurn?.parts[0]?.inlineData?.data;
     if (base64Audio && outputAudioContextRef.current) {
       if (appStateRef.current !== 'speaking') {
         setAppState('speaking');
       }
       const audioBytes = decode(base64Audio);
-      const audioBuffer = await decodeAudioData(audioBytes, outputAudioContextRef.current, 24000, 1);
-      
+      const audioBuffer = await decodeAudioData(
+        audioBytes,
+        outputAudioContextRef.current,
+        24000,
+        1
+      );
+
       const source = outputAudioContextRef.current.createBufferSource();
       source.buffer = audioBuffer;
       source.connect(outputAudioContextRef.current.destination);
@@ -75,19 +82,46 @@ export const useVoiceAssistant = () => {
       };
 
       const currentTime = outputAudioContextRef.current.currentTime;
-      nextStartTimeRef.current = Math.max(currentTime, nextStartTimeRef.current);
+      nextStartTimeRef.current = Math.max(
+        currentTime,
+        nextStartTimeRef.current
+      );
       source.start(nextStartTimeRef.current);
       nextStartTimeRef.current += audioBuffer.duration;
     }
 
     if (message.serverContent?.turnComplete) {
-      console.log(`Turn complete. User: "${currentInputTranscriptionRef.current.trim()}", Model: "${currentOutputTranscriptionRef.current.trim()}"`);
+      const userMessage = currentInputTranscriptionRef.current.trim();
+      const modelMessage = currentOutputTranscriptionRef.current.trim();
+      
+      console.log(`Turn complete. User: "${userMessage}", Model: "${modelMessage}"`);
+      
+      setConversation((prev) => {
+        const newConversation = [...prev];
+        if (userMessage) {
+          newConversation.push({
+            id: `user-${Date.now()}`,
+            role: 'user',
+            text: userMessage,
+          });
+        }
+        if (modelMessage) {
+          newConversation.push({
+            id: `model-${Date.now()}`,
+            role: 'model',
+            text: modelMessage,
+          });
+        }
+        return newConversation;
+      });
+
       currentInputTranscriptionRef.current = '';
       currentOutputTranscriptionRef.current = '';
+      setInterimTranscript('');
     }
 
     if (message.serverContent?.interrupted) {
-      activeSourcesRef.current.forEach(source => source.stop());
+      activeSourcesRef.current.forEach((source) => source.stop());
       activeSourcesRef.current.clear();
       nextStartTimeRef.current = 0;
     }
@@ -95,34 +129,48 @@ export const useVoiceAssistant = () => {
 
   const startSession = useCallback(async () => {
     setAppState('initializing');
+    setConversation([]);
+    setInterimTranscript('');
     const ai = initializeApi();
     if (!ai) return;
 
     try {
-      inputAudioContextRef.current = new (window.AudioContext || (window as any).webkitAudioContext)({ sampleRate: 16000 });
-      outputAudioContextRef.current = new (window.AudioContext || (window as any).webkitAudioContext)({ sampleRate: 24000 });
+      inputAudioContextRef.current = new (window.AudioContext ||
+        (window as any).webkitAudioContext)({ sampleRate: 16000 });
+      outputAudioContextRef.current = new (window.AudioContext ||
+        (window as any).webkitAudioContext)({ sampleRate: 24000 });
       nextStartTimeRef.current = 0;
-      
-      micStreamRef.current = await navigator.mediaDevices.getUserMedia({ audio: true });
+
+      micStreamRef.current = await navigator.mediaDevices.getUserMedia({
+        audio: true,
+      });
 
       sessionPromiseRef.current = ai.live.connect({
         model: 'gemini-2.5-flash-native-audio-preview-09-2025',
         callbacks: {
           onopen: () => {
             setAppState('listening');
-            const source = inputAudioContextRef.current!.createMediaStreamSource(micStreamRef.current!);
-            scriptProcessorRef.current = inputAudioContextRef.current!.createScriptProcessor(4096, 1, 1);
-            
-            scriptProcessorRef.current.onaudioprocess = (audioProcessingEvent) => {
-              const inputData = audioProcessingEvent.inputBuffer.getChannelData(0);
+            const source = inputAudioContextRef.current!.createMediaStreamSource(
+              micStreamRef.current!
+            );
+            scriptProcessorRef.current =
+              inputAudioContextRef.current!.createScriptProcessor(4096, 1, 1);
+
+            scriptProcessorRef.current.onaudioprocess = (
+              audioProcessingEvent
+            ) => {
+              const inputData =
+                audioProcessingEvent.inputBuffer.getChannelData(0);
               const pcmBlob = createPcmBlob(inputData);
               sessionPromiseRef.current?.then((session) => {
                 session.sendRealtimeInput({ media: pcmBlob });
               });
             };
-            
+
             source.connect(scriptProcessorRef.current);
-            scriptProcessorRef.current.connect(inputAudioContextRef.current!.destination);
+            scriptProcessorRef.current.connect(
+              inputAudioContextRef.current!.destination
+            );
           },
           onmessage: handleMessage,
           onerror: (e: ErrorEvent) => {
@@ -136,7 +184,9 @@ export const useVoiceAssistant = () => {
         },
         config: {
           responseModalities: [Modality.AUDIO],
-          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' }}},
+          speechConfig: {
+            voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } },
+          },
           systemInstruction: SYSTEM_INSTRUCTION,
           inputAudioTranscription: {},
           outputAudioTranscription: {},
@@ -152,47 +202,46 @@ export const useVoiceAssistant = () => {
 
   const closeSession = useCallback(() => {
     if (sessionRef.current) {
-        sessionRef.current.close();
-        sessionRef.current = null;
+      sessionRef.current.close();
+      sessionRef.current = null;
     }
     sessionPromiseRef.current = null;
-    
+
     if (scriptProcessorRef.current) {
-        scriptProcessorRef.current.disconnect();
-        scriptProcessorRef.current = null;
+      scriptProcessorRef.current.disconnect();
+      scriptProcessorRef.current = null;
     }
-    
+
     if (micStreamRef.current) {
-        micStreamRef.current.getTracks().forEach(track => track.stop());
-        micStreamRef.current = null;
+      micStreamRef.current.getTracks().forEach((track) => track.stop());
+      micStreamRef.current = null;
     }
 
     if (inputAudioContextRef.current) {
-        inputAudioContextRef.current.close();
-        inputAudioContextRef.current = null;
+      inputAudioContextRef.current.close();
+      inputAudioContextRef.current = null;
     }
     if (outputAudioContextRef.current) {
-        outputAudioContextRef.current.close();
-        outputAudioContextRef.current = null;
+      outputAudioContextRef.current.close();
+      outputAudioContextRef.current = null;
     }
-    
-    activeSourcesRef.current.forEach(source => source.stop());
+
+    activeSourcesRef.current.forEach((source) => source.stop());
     activeSourcesRef.current.clear();
-    // REFACTOR: Removed refs that are no longer needed.
-    
+    setConversation([]);
+    setInterimTranscript('');
     setAppState('idle');
   }, []);
 
   const interruptAndListen = useCallback(() => {
-    activeSourcesRef.current.forEach(source => {
+    activeSourcesRef.current.forEach((source) => {
       try {
         source.stop();
       } catch (e) {
-        console.warn("Source already stopped", e);
+        console.warn('Source already stopped', e);
       }
     });
     activeSourcesRef.current.clear();
-    // REFACTOR: Removed refs that are no longer needed.
     nextStartTimeRef.current = 0;
     currentOutputTranscriptionRef.current = '';
     setAppState('listening');
@@ -200,7 +249,7 @@ export const useVoiceAssistant = () => {
 
   const toggleSession = useCallback(() => {
     if (appState === 'speaking') {
-        interruptAndListen();
+      interruptAndListen();
     } else if (appState === 'idle' || appState === 'error') {
       startSession();
     } else {
@@ -214,5 +263,5 @@ export const useVoiceAssistant = () => {
     };
   }, [closeSession]);
 
-  return { appState, toggleSession };
+  return { appState, toggleSession, conversation, interimTranscript };
 };

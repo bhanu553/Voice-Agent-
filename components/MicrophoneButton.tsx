@@ -17,21 +17,21 @@ export const MicrophoneButton: React.FC<MicrophoneButtonProps> = ({ state, onCli
   const buttonBaseClasses =
     'relative rounded-full text-white shadow-2xl transition-all duration-300 ease-in-out focus:outline-none flex items-center justify-center w-40 h-40 sm:w-48 sm:h-48';
 
-  let buttonColor = 'bg-blue-600/50';
-  let glowClasses = 'shadow-[0_0_25px_8px] shadow-blue-500/50';
+  let buttonColor = 'bg-rose-600/50';
+  let glowClasses = 'shadow-[0_0_25px_8px] shadow-rose-500/50';
   if (isListening) {
     buttonColor = 'bg-pink-600/60';
     glowClasses = 'shadow-[0_0_30px_10px] shadow-pink-500/60';
   }
   if (isSpeaking) {
-    buttonColor = 'bg-purple-600/60';
-    glowClasses = 'shadow-[0_0_30px_10px] shadow-purple-500/60';
+    buttonColor = 'bg-orange-600/60';
+    glowClasses = 'shadow-[0_0_30px_10px] shadow-orange-500/60';
   }
   if (isInitializing) {
-    buttonColor = 'bg-yellow-600/60';
-     glowClasses = 'shadow-[0_0_30px_10px] shadow-yellow-500/60';
+    buttonColor = 'bg-amber-600/60';
+     glowClasses = 'shadow-[0_0_30px_10px] shadow-amber-500/60';
   }
-  if (isIdle) buttonColor += ' hover:bg-blue-500/70';
+  if (isIdle) buttonColor += ' hover:bg-rose-500/70';
 
   let icon = <MicIcon className="w-16 h-16" />;
   if (isInitializing) icon = <LoadingDots />;
@@ -43,8 +43,8 @@ export const MicrophoneButton: React.FC<MicrophoneButtonProps> = ({ state, onCli
     <div className="relative flex items-center justify-center w-40 h-40 sm:w-48 sm:h-48">
       {isSpeaking && (
         <>
-          <div className="absolute w-full h-full rounded-full border-2 border-purple-400/80 animate-radiate [animation-delay:-1s]"></div>
-          <div className="absolute w-full h-full rounded-full border-2 border-purple-400/50 animate-radiate"></div>
+          <div className="absolute w-full h-full rounded-full border-2 border-orange-400/80 animate-radiate [animation-delay:-1s]"></div>
+          <div className="absolute w-full h-full rounded-full border-2 border-orange-400/50 animate-radiate"></div>
         </>
       )}
 
